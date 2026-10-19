@@ -1,0 +1,121 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-surface-900 text-white font-sans antialiased;
+    background-image: 
+      radial-gradient(ellipse at 20% 50%, rgba(99, 102, 241, 0.08) 0%, transparent 50%),
+      radial-gradient(ellipse at 80% 20%, rgba(139, 92, 246, 0.06) 0%, transparent 50%);
+    min-height: 100vh;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    @apply bg-surface-800;
+  }
+  ::-webkit-scrollbar-thumb {
+    @apply bg-primary-600 rounded-full;
+  }
+}
+
+@layer components {
+  /* ── Glassmorphism Card ── */
+  .glass-card {
+    @apply bg-surface-800 border border-white/10 rounded-2xl backdrop-blur-sm;
+    background: linear-gradient(135deg, rgba(26,24,40,0.9) 0%, rgba(37,35,56,0.9) 100%);
+  }
+
+  /* ── Gradient Button ── */
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-semibold text-white text-sm
+           transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed;
+    background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+    box-shadow: 0 4px 20px rgba(99, 102, 241, 0.35);
+  }
+  .btn-primary:hover:not(:disabled) {
+    box-shadow: 0 6px 28px rgba(99, 102, 241, 0.55);
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-semibold text-sm
+           bg-surface-700 border border-white/10 text-white/80 hover:text-white
+           transition-all duration-200 hover:bg-surface-600 hover:border-white/20;
+  }
+
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg font-medium text-sm
+           text-red-400 border border-red-500/30 bg-red-500/10 hover:bg-red-500/20
+           transition-all duration-200;
+  }
+
+  /* ── Input Field ── */
+  .input-field {
+    @apply w-full px-4 py-3 rounded-xl bg-surface-700 border border-white/10 text-white
+           placeholder-white/30 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20
+           transition-all duration-200 text-sm;
+  }
+
+  /* ── Badge ── */
+  .badge-present {
+    @apply inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold
+           bg-emerald-500/15 text-emerald-400 border border-emerald-500/30;
+  }
+  .badge-late {
+    @apply inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold
+           bg-amber-500/15 text-amber-400 border border-amber-500/30;
+  }
+  .badge-absent {
+    @apply inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold
+           bg-red-500/15 text-red-400 border border-red-500/30;
+  }
+
+  /* ── Stat Card ── */
+  .stat-card {
+    @apply glass-card p-5 flex flex-col gap-1;
+  }
+
+  /* ── Page Layout ── */
+  .page-container {
+    @apply min-h-screen p-4 md:p-8;
+  }
+
+  /* ── Sidebar ── */
+  .sidebar {
+    @apply fixed left-0 top-0 h-full w-64 bg-surface-800 border-r border-white/10 flex flex-col z-40;
+  }
+
+  /* ── Progress Ring ── */
+  .progress-text {
+    @apply absolute inset-0 flex items-center justify-center flex-col;
+  }
+}
+
+@layer utilities {
+  .text-gradient {
+    @apply bg-gradient-to-r from-primary-400 via-violet-400 to-pink-400 bg-clip-text text-transparent;
+  }
+
+  .glow-primary {
+    box-shadow: 0 0 30px rgba(99, 102, 241, 0.4);
+  }
+
+  .border-gradient {
+    border: 1px solid transparent;
+    background-clip: padding-box;
+    -webkit-background-clip: padding-box;
+  }
+}
