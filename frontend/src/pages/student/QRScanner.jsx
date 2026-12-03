@@ -42,6 +42,11 @@ export default function QRScanner({ onClose }) {
   const [scanResult, setScanResult] = useState(null);
   const [scanning, setScanning] = useState(true);
   const [cameraError, setCameraError] = useState(null);
+  const [cameras, setCameras] = useState([]);
+  // null = let the browser pick the rear camera; otherwise an explicit deviceId.
+  const [cameraId, setCameraId] = useState(null);
+  const [activeCameraId, setActiveCameraId] = useState(null);
+  const [switching, setSwitching] = useState(false);
 
   useEffect(() => {
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
@@ -87,18 +92,36 @@ export default function QRScanner({ onClose }) {
       scanner = new Html5Qrcode(READER_ID, { verbose: false });
       scannerRef.current = scanner;
       await scanner.start(
-        { facingMode: 'environment' },
+        cameraId ?? { facingMode: 'environment' },
         { fps: 10, qrbox, aspectRatio: 1 },
         onScanSuccess,
         () => {
           // Ignore scan errors (QR not found in frame)
         }
       );
+      if (cancelled) return;
+
+      if (cameraId) {
+        setActiveCameraId(cameraId);
+      } else {
+        try {
+          setActiveCameraId(scanner.getRunningTrackSettings().deviceId ?? null);
+        } catch {
+          setActiveCameraId(null);
+        }
+      }
+      // Device labels are only exposed once camera permission is granted, so list after start.
+      const devices = await Html5Qrcode.getCameras().catch(() => []);
+      if (!cancelled) setCameras(devices);
     });
 
-    started.catch((err) => {
-      if (!cancelled) setCameraError(describeCameraError(err));
-    });
+    started
+      .catch((err) => {
+        if (!cancelled) setCameraError(describeCameraError(err));
+      })
+      .finally(() => {
+        if (!cancelled) setSwitching(false);
+      });
 
     return () => {
       cancelled = true;
@@ -111,7 +134,17 @@ export default function QRScanner({ onClose }) {
         })
         .catch(() => {});
     };
-  }, []);
+  }, [cameraId]);
+
+  const handleSwitchCamera = () => {
+    if (cameras.length < 2 || switching) return;
+    const currentIndex = cameras.findIndex((c) => c.id === activeCameraId);
+    const next = cameras[(currentIndex + 1) % cameras.length];
+    setSwitching(true);
+    setCameraId(next.id);
+  };
+
+  const activeCameraLabel = cameras.find((c) => c.id === activeCameraId)?.label;
 
   const handleRetry = () => {
     setScanResult(null);
@@ -139,11 +172,27 @@ export default function QRScanner({ onClose }) {
         </div>
 
         {/* QR Reader container */}
-        <div
-          id={READER_ID}
-          className="rounded-xl overflow-hidden bg-black"
-          style={{ display: scanning && !cameraError ? 'block' : 'none' }}
-        />
+        <div className="relative" style={{ display: scanning && !cameraError ? 'block' : 'none' }}>
+          <div id={READER_ID} className="rounded-xl overflow-hidden bg-black" />
+
+          {cameras.length > 1 && (
+            <button
+              id="switch-camera-btn"
+              type="button"
+              onClick={handleSwitchCamera}
+              disabled={switching}
+              title={activeCameraLabel ? `Switch camera (current: ${activeCameraLabel})` : 'Switch camera'}
+              aria-label="Switch camera"
+              className="absolute bottom-3 right-3 z-10 w-11 h-11 rounded-full flex items-center justify-center
+                         bg-black/60 border border-white/20 text-white backdrop-blur-sm
+                         hover:bg-black/80 transition-colors disabled:opacity-50"
+            >
+              <svg className={`w-5 h-5 ${switching ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+              </svg>
+            </button>
+          )}
+        </div>
 
         {cameraError && (
           <div className={`rounded-xl p-5 text-center border ${SCAN_RESULT_ICONS.ERROR.bg}`}>
