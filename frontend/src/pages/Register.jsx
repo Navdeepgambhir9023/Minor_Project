@@ -1,16 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { useAuth } from '../context/AuthContext';
 import { getErrorMessage } from '../api/axios';
-import AuthLayout, { InputWithIcon } from '../components/AuthLayout';
-import Icon from '../components/Icon';
-import { Spinner } from '../components/ui';
-
-const ROLES = {
-  student: { label: 'Student', icon: 'book', text: 'Scan QR codes in class and keep track of your attendance.' },
-  teacher: { label: 'Teacher', icon: 'graduation', text: 'Create courses, run live sessions and view reports.' },
-};
 
 export default function Register() {
   const { register } = useAuth();
