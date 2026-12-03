@@ -2,14 +2,15 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Html5Qrcode } from 'html5-qrcode';
 import api from '../../api/axios';
 import toast from 'react-hot-toast';
+import Icon from '../../components/Icon';
 
 const READER_ID = 'qr-reader';
 
-const SCAN_RESULT_ICONS = {
-  SUCCESS: { icon: '✅', color: 'text-emerald-400', bg: 'bg-emerald-500/10 border-emerald-500/30' },
-  ALREADY_MARKED: { icon: '⚠️', color: 'text-amber-400', bg: 'bg-amber-500/10 border-amber-500/30' },
-  TOKEN_EXPIRED: { icon: '⏰', color: 'text-red-400', bg: 'bg-red-500/10 border-red-500/30' },
-  ERROR: { icon: '❌', color: 'text-red-400', bg: 'bg-red-500/10 border-red-500/30' },
+const RESULT_META = {
+  SUCCESS: { icon: 'checkCircle', tone: 'text-emerald-300 bg-emerald-500/10 ring-emerald-400/25' },
+  ALREADY_MARKED: { icon: 'alert', tone: 'text-amber-300 bg-amber-500/10 ring-amber-400/25', title: 'Already checked in' },
+  TOKEN_EXPIRED: { icon: 'clock', tone: 'text-red-300 bg-red-500/10 ring-red-400/25', title: 'QR code expired' },
+  ERROR: { icon: 'xCircle', tone: 'text-red-300 bg-red-500/10 ring-red-400/25', title: 'Scan failed' },
 };
 
 function describeCameraError(err) {
@@ -25,12 +26,6 @@ function describeCameraError(err) {
   }
   return 'Could not start the camera.';
 }
-
-// Keep the scan box inside the video, whatever size the camera feed renders at.
-const qrbox = (width, height) => {
-  const size = Math.max(50, Math.floor(Math.min(width, height) * 0.7));
-  return { width: size, height: size };
-};
 
 export default function QRScanner({ onClose }) {
   const scannerRef = useRef(null);
@@ -93,7 +88,7 @@ export default function QRScanner({ onClose }) {
       scannerRef.current = scanner;
       await scanner.start(
         cameraId ?? { facingMode: 'environment' },
-        { fps: 10, qrbox, aspectRatio: 1 },
+        { fps: 10, aspectRatio: 1 },
         onScanSuccess,
         () => {
           // Ignore scan errors (QR not found in frame)
@@ -157,23 +152,61 @@ export default function QRScanner({ onClose }) {
     }
   };
 
-  const resultMeta = scanResult ? SCAN_RESULT_ICONS[scanResult.type] || SCAN_RESULT_ICONS.ERROR : null;
+  const resultMeta = scanResult ? RESULT_META[scanResult.type] || RESULT_META.ERROR : null;
+  const resultTitle = scanResult
+    ? scanResult.type === 'SUCCESS'
+      ? scanResult.status === 'late'
+        ? 'Marked late'
+        : 'You’re checked in'
+      : resultMeta.title
+    : null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in">
-      <div className="glass-card w-full max-w-sm p-6 animate-slide-up">
-        <div className="flex items-center justify-between mb-5">
-          <h3 className="font-bold text-lg">📷 Scan QR Code</h3>
-          <button id="close-scanner-btn" onClick={onClose} className="text-white/40 hover:text-white transition-colors">
-            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-            </svg>
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 backdrop-blur-md animate-fade-in sm:items-center sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Scan QR code"
+    >
+      <div className="glass-card safe-bottom w-full max-h-[96dvh] overflow-y-auto rounded-b-none bg-surface-800/95 p-5 animate-sheet-up sm:max-w-[400px] sm:rounded-2xl sm:p-6">
+        <div className="mx-auto -mt-2 mb-3 h-1 w-10 rounded-full bg-white/15 sm:hidden" />
+        <div className="mb-4 flex items-center justify-between">
+          <div>
+            <h3 className="font-display text-lg font-bold">Scan to check in</h3>
+            <p className="text-xs text-white/45">Point your camera at the code on the screen</p>
+          </div>
+          <button id="close-scanner-btn" onClick={onClose} className="btn-icon -mr-2" aria-label="Close scanner">
+            <Icon name="x" className="h-5 w-5" />
           </button>
         </div>
 
-        {/* QR Reader container */}
-        <div className="relative" style={{ display: scanning && !cameraError ? 'block' : 'none' }}>
-          <div id={READER_ID} className="rounded-xl overflow-hidden bg-black" />
+        {/* Camera viewfinder */}
+        <div
+          className="relative aspect-square overflow-hidden rounded-2xl bg-black ring-1 ring-white/10"
+          style={{ display: scanning && !cameraError ? 'block' : 'none' }}
+        >
+          <div id={READER_ID} className="qr-reader absolute inset-0" />
+
+          {/* Overlay: dimmed edges, corner brackets and a sweeping scan line */}
+          <div className="pointer-events-none absolute inset-0">
+            <div className="absolute inset-[14%] rounded-2xl shadow-[0_0_0_999px_rgba(0,0,0,0.35)]">
+              {['left-0 top-0 border-l-[3px] border-t-[3px] rounded-tl-2xl',
+                'right-0 top-0 border-r-[3px] border-t-[3px] rounded-tr-2xl',
+                'left-0 bottom-0 border-l-[3px] border-b-[3px] rounded-bl-2xl',
+                'right-0 bottom-0 border-r-[3px] border-b-[3px] rounded-br-2xl'].map((c) => (
+                <span key={c} className={`absolute h-9 w-9 border-white ${c}`} />
+              ))}
+              <span className="absolute inset-x-3 h-0.5 rounded-full bg-gradient-to-r from-transparent via-primary-300 to-transparent shadow-[0_0_12px_2px_rgba(129,140,248,0.6)] animate-scan-line" />
+            </div>
+          </div>
+
+          <div className="absolute left-3 top-3 flex items-center gap-1.5 rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-medium text-white/85 backdrop-blur">
+            <span className="relative flex h-1.5 w-1.5">
+              <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 animate-live-dot" />
+              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-400" />
+            </span>
+            {switching ? 'Switching…' : activeCameraLabel ? activeCameraLabel.replace(/\s*\(.*\)$/, '') : 'Camera on'}
+          </div>
 
           {cameras.length > 1 && (
             <button
@@ -183,57 +216,55 @@ export default function QRScanner({ onClose }) {
               disabled={switching}
               title={activeCameraLabel ? `Switch camera (current: ${activeCameraLabel})` : 'Switch camera'}
               aria-label="Switch camera"
-              className="absolute bottom-3 right-3 z-10 w-11 h-11 rounded-full flex items-center justify-center
-                         bg-black/60 border border-white/20 text-white backdrop-blur-sm
-                         hover:bg-black/80 transition-colors disabled:opacity-50"
+              className="absolute bottom-3 right-3 z-10 grid h-11 w-11 place-items-center rounded-full border border-white/20
+                         bg-black/55 text-white backdrop-blur transition-all hover:bg-black/75 active:scale-95 disabled:opacity-50"
             >
-              <svg className={`w-5 h-5 ${switching ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-              </svg>
+              <Icon name="switchCamera" className={`h-5 w-5 ${switching ? 'animate-pulse' : ''}`} />
             </button>
           )}
         </div>
 
         {cameraError && (
-          <div className={`rounded-xl p-5 text-center border ${SCAN_RESULT_ICONS.ERROR.bg}`}>
-            <p className="text-5xl mb-3">📷</p>
-            <p className={`font-bold text-lg ${SCAN_RESULT_ICONS.ERROR.color}`}>Camera unavailable</p>
-            <p className="text-white/60 text-sm mt-2">{cameraError}</p>
-            <button onClick={onClose} className="btn-secondary w-full mt-5">
+          <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] px-5 py-8 text-center">
+            <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-red-500/10 text-red-300 ring-1 ring-inset ring-red-400/25">
+              <Icon name="camera" className="h-6 w-6" />
+            </div>
+            <p className="font-semibold">Camera unavailable</p>
+            <p className="mx-auto mt-1.5 max-w-xs text-sm text-white/55">{cameraError}</p>
+            <button onClick={onClose} className="btn-secondary mt-6 w-full">
               Close
             </button>
           </div>
         )}
 
-        {/* Result display */}
+        {/* Result */}
         {scanResult && resultMeta && (
-          <div className={`rounded-xl p-5 text-center border ${resultMeta.bg} animate-slide-up`}>
-            <p className="text-5xl mb-3">{resultMeta.icon}</p>
-            <p className={`font-bold text-lg ${resultMeta.color}`}>
-              {scanResult.type === 'SUCCESS'
-                ? scanResult.status === 'late' ? 'Marked Late' : 'Marked Present!'
-                : scanResult.type === 'ALREADY_MARKED'
-                ? 'Already Scanned'
-                : 'Scan Failed'}
-            </p>
-            <p className="text-white/60 text-sm mt-2">{scanResult.message}</p>
+          <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] px-5 py-8 text-center animate-slide-up">
+            <div className={`mx-auto mb-4 grid h-16 w-16 place-items-center rounded-full ring-1 ring-inset ${resultMeta.tone}`}>
+              <Icon name={resultMeta.icon} className="h-8 w-8" />
+            </div>
+            <p className="font-display text-xl font-bold">{resultTitle}</p>
+            <p className="mx-auto mt-1.5 max-w-xs text-sm text-white/55">{scanResult.message}</p>
 
-            <div className="flex gap-3 mt-5">
+            <div className="mt-6 flex gap-3">
               {scanResult.type !== 'SUCCESS' && (
                 <button id="retry-scan-btn" onClick={handleRetry} className="btn-primary flex-1">
-                  Try Again
+                  Try again
                 </button>
               )}
-              <button onClick={onClose} className="btn-secondary flex-1">
+              <button onClick={onClose} className={`${scanResult.type === 'SUCCESS' ? 'btn-primary' : 'btn-secondary'} flex-1`}>
                 {scanResult.type === 'SUCCESS' ? 'Done' : 'Close'}
               </button>
             </div>
           </div>
         )}
 
-        <p className="text-white/30 text-xs text-center mt-4">
-          Point your camera at the QR code shown by your teacher
-        </p>
+        {!scanResult && !cameraError && (
+          <p className="mt-4 flex items-center justify-center gap-1.5 text-center text-xs text-white/35">
+            <Icon name="shield" className="h-3.5 w-3.5" />
+            Codes refresh every few seconds, so scan the live one in class
+          </p>
+        )}
       </div>
     </div>
   );
