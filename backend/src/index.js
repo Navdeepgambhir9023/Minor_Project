@@ -11,7 +11,8 @@ const reportRoutes = require('./routes/reports');
 const { errorHandler } = require('./middleware/errorHandler');
 
 const app = express();
-const PORT = process.env.PORT || 5000;
+// Not 5000: macOS reserves that port for AirPlay Receiver, which answers API calls with 403.
+const PORT = process.env.PORT || 5050;
 
 // =============================================
 // Middleware

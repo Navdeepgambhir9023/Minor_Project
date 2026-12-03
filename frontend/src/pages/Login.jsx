@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
+import { getErrorMessage } from '../api/axios';
 
 const EyeIcon = ({ open }) => (
   <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -31,7 +32,7 @@ export default function Login() {
       toast.success(`Welcome back, ${user.name}!`);
       navigate(user.role === 'teacher' ? '/teacher/dashboard' : '/student/dashboard');
     } catch (err) {
-      toast.error(err?.response?.data?.error || 'Login failed');
+      toast.error(getErrorMessage(err, 'Login failed'));
     } finally {
       setLoading(false);
     }
