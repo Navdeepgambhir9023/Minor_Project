@@ -3,6 +3,7 @@ const { query } = require('../config/db');
 const { generateAccessToken, generateRefreshToken } = require('../config/jwt');
 
 const SALT_ROUNDS = 12;
+const isProduction = process.env.NODE_ENV === 'production';
 
 /**
  * POST /api/auth/register
@@ -38,8 +39,9 @@ const register = async (req, res, next) => {
 
     res.cookie('refreshToken', refreshToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'None',
+      secure: isProduction,
+      // Browsers reject SameSite=None without Secure, so only use it in production (HTTPS).
+      sameSite: isProduction ? 'None' : 'Lax',
       maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
     });
 
@@ -82,8 +84,9 @@ const login = async (req, res, next) => {
 
     res.cookie('refreshToken', refreshToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'None',
+      secure: isProduction,
+      // Browsers reject SameSite=None without Secure, so only use it in production (HTTPS).
+      sameSite: isProduction ? 'None' : 'Lax',
       maxAge: 7 * 24 * 60 * 60 * 1000,
     });
 
