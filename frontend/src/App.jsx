@@ -8,6 +8,7 @@ import TeacherDashboard from './pages/teacher/TeacherDashboard';
 import Reports from './pages/teacher/Reports';
 import StudentDashboard from './pages/student/StudentDashboard';
 import History from './pages/student/History';
+import Icon from './components/Icon';
 
 // ── Route Guards ───────────────────────────────────────────────────────────
 function RequireAuth({ children, role }) {
@@ -15,11 +16,12 @@ function RequireAuth({ children, role }) {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="flex flex-col items-center gap-4">
-          <div className="w-12 h-12 rounded-2xl animate-pulse-glow"
-               style={{ background: 'linear-gradient(135deg, #6366f1, #8b5cf6)' }} />
-          <p className="text-white/50 text-sm">Loading...</p>
+      <div className="flex min-h-screen items-center justify-center">
+        <div className="flex flex-col items-center gap-4 animate-fade-in">
+          <div className="grid h-12 w-12 place-items-center rounded-2xl bg-brand-gradient animate-pulse-glow">
+            <Icon name="qr" className="h-6 w-6 text-white" strokeWidth={2.2} />
+          </div>
+          <p className="text-sm text-white/45">Loading your workspace…</p>
         </div>
       </div>
     );
@@ -84,17 +86,24 @@ export default function App() {
       <AuthProvider>
         <AppRoutes />
         <Toaster
-          position="top-right"
+          position="top-center"
+          gutter={10}
+          containerStyle={{ top: 'calc(16px + env(safe-area-inset-top))' }}
           toastOptions={{
+            duration: 3500,
             style: {
-              background: '#1a1828',
+              background: 'rgba(24, 24, 34, 0.92)',
               color: '#fff',
-              border: '1px solid rgba(255,255,255,0.1)',
-              borderRadius: '12px',
+              border: '1px solid rgba(255,255,255,0.08)',
+              borderRadius: '14px',
               fontSize: '14px',
+              fontWeight: 500,
+              padding: '10px 14px',
+              backdropFilter: 'blur(16px)',
+              boxShadow: '0 12px 32px -12px rgba(0,0,0,0.7)',
             },
-            success: { iconTheme: { primary: '#10b981', secondary: '#fff' } },
-            error: { iconTheme: { primary: '#ef4444', secondary: '#fff' } },
+            success: { iconTheme: { primary: '#34d399', secondary: '#0b0b12' } },
+            error: { iconTheme: { primary: '#f87171', secondary: '#0b0b12' } },
           }}
         />
       </AuthProvider>

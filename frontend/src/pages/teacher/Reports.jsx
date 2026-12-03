@@ -1,28 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import toast from 'react-hot-toast';
 import TeacherLayout from './TeacherLayout';
 import api from '../../api/axios';
-import toast from 'react-hot-toast';
-
-function AttendanceBar({ percentage }) {
-  const color =
-    percentage >= 75 ? '#10b981' : percentage >= 50 ? '#f59e0b' : '#ef4444';
-  return (
-    <div className="flex items-center gap-3">
-      <div className="flex-1 bg-surface-700 rounded-full h-2">
-        <div
-          className="h-2 rounded-full transition-all duration-700"
-          style={{ width: `${percentage}%`, backgroundColor: color }}
-        />
-      </div>
-      <span
-        className="text-sm font-bold tabular-nums w-12 text-right"
-        style={{ color }}
-      >
-        {percentage}%
-      </span>
-    </div>
-  );
-}
+import Icon from '../../components/Icon';
+import { AttendanceBar, Avatar, EmptyState, PageHeader, StatCard } from '../../components/ui';
 
 export default function Reports() {
   const [courses, setCourses] = useState([]);
@@ -30,20 +11,22 @@ export default function Reports() {
   const [report, setReport] = useState(null);
   const [loadingCourses, setLoadingCourses] = useState(true);
   const [loadingReport, setLoadingReport] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
-    api.get('/courses/teacher').then((r) => {
-      setCourses(r.data.courses);
-      setLoadingCourses(false);
-    });
+    api
+      .get('/courses/teacher')
+      .then((r) => setCourses(r.data.courses))
+      .catch(() => toast.error('Failed to load courses'))
+      .finally(() => setLoadingCourses(false));
   }, []);
 
   const loadReport = useCallback(async (courseId) => {
+    setSelectedCourse(courseId);
     setLoadingReport(true);
     try {
       const res = await api.get(`/reports/course/${courseId}`);
       setReport(res.data);
-      setSelectedCourse(courseId);
     } catch (err) {
       toast.error(err?.response?.data?.error || 'Failed to load report');
     } finally {
@@ -52,6 +35,7 @@ export default function Reports() {
   }, []);
 
   const handleExport = async () => {
+    setExporting(true);
     try {
       const res = await api.get(`/reports/course/${selectedCourse}/export`, {
         responseType: 'blob',
@@ -65,134 +49,189 @@ export default function Reports() {
       toast.success('Report downloaded!');
     } catch {
       toast.error('Export failed');
+    } finally {
+      setExporting(false);
     }
   };
 
   return (
     <TeacherLayout>
-      <div className="space-y-6 animate-fade-in">
-        <div>
-          <h1 className="text-2xl font-bold">📊 Attendance Reports</h1>
-          <p className="text-white/50 mt-1">View analytics and export reports per course</p>
-        </div>
+      <div className="space-y-6 animate-fade-in sm:space-y-8">
+        <PageHeader
+          eyebrow="Analytics"
+          title="Attendance reports"
+          subtitle="Pick a course to see how each student is doing, and export the data."
+          actions={
+            report && !loadingReport ? (
+              <button id="export-csv-btn" onClick={handleExport} className="btn-secondary w-full sm:w-auto" disabled={exporting}>
+                <Icon name="download" className="h-4 w-4" />
+                {exporting ? 'Exporting…' : 'Export CSV'}
+              </button>
+            ) : null
+          }
+        />
 
-        {/* Course Selector */}
-        <div className="glass-card p-4">
-          <label className="block text-sm font-medium text-white/70 mb-2">Select Course</label>
+        {/* Course selector: horizontally scrollable chips */}
+        <div>
+          <p className="eyebrow mb-3">Course</p>
           {loadingCourses ? (
-            <div className="h-10 bg-surface-700 rounded-xl animate-pulse" />
-          ) : (
-            <div className="flex gap-3 flex-wrap">
-              {courses.map((c) => (
-                <button
-                  key={c.id}
-                  id={`report-course-${c.id}`}
-                  onClick={() => loadReport(c.id)}
-                  className={`px-4 py-2 rounded-xl text-sm font-medium transition-all border ${
-                    selectedCourse === c.id
-                      ? 'text-white border-primary-500/50'
-                      : 'text-white/50 border-white/10 hover:border-white/20 hover:text-white/70'
-                  }`}
-                  style={selectedCourse === c.id ? { background: 'linear-gradient(135deg, rgba(99,102,241,0.2), rgba(139,92,246,0.15))' } : {}}
-                >
-                  {c.code} — {c.name}
-                </button>
+            <div className="flex gap-2">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="skeleton h-10 w-40 rounded-xl" />
               ))}
-              {courses.length === 0 && (
-                <p className="text-white/30 text-sm">No courses found</p>
-              )}
+            </div>
+          ) : courses.length === 0 ? (
+            <p className="text-sm text-white/40">No courses yet. Create one from the dashboard.</p>
+          ) : (
+            <div className="scrollbar-none -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
+              {courses.map((c) => {
+                const active = selectedCourse === c.id;
+                return (
+                  <button
+                    key={c.id}
+                    id={`report-course-${c.id}`}
+                    onClick={() => loadReport(c.id)}
+                    className={`flex flex-shrink-0 items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-medium transition-all duration-200 ${
+                      active
+                        ? 'border-primary-400/40 bg-primary-500/10 text-white shadow-glow'
+                        : 'border-white/10 text-white/60 hover:border-white/20 hover:bg-white/[0.03] hover:text-white'
+                    }`}
+                  >
+                    <span className="font-mono text-[11px] font-semibold tracking-wider text-primary-300">{c.code}</span>
+                    <span className="max-w-[14rem] truncate">{c.name}</span>
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
 
-        {/* Report Panel */}
         {loadingReport && (
-          <div className="glass-card p-12 text-center">
-            <svg className="w-8 h-8 animate-spin text-primary-400 mx-auto" fill="none" viewBox="0 0 24 24">
-              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-            </svg>
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+              {[1, 2, 3, 4].map((i) => (
+                <div key={i} className="skeleton h-[116px]" />
+              ))}
+            </div>
+            <div className="skeleton h-72" />
           </div>
+        )}
+
+        {!report && !loadingReport && courses.length > 0 && (
+          <EmptyState icon="chart" title="Select a course" description="Choose a course above to load its attendance report." />
         )}
 
         {report && !loadingReport && (
           <div className="space-y-5 animate-slide-up">
-            {/* Summary cards */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              {[
-                { label: 'Total Sessions', value: report.totalSessions, icon: '📋' },
-                { label: 'Enrolled Students', value: report.summary.totalEnrolled, icon: '👥' },
-                { label: 'Avg Attendance', value: `${report.summary.avgAttendance}%`, icon: '📈' },
-                { label: 'At Risk (<75%)', value: report.summary.atRiskCount, icon: '⚠️', danger: true },
-              ].map((s) => (
-                <div key={s.label} className="stat-card">
-                  <span className="text-2xl">{s.icon}</span>
-                  <span className={`text-3xl font-bold ${s.danger && s.value > 0 ? 'text-red-400' : 'text-white'}`}>
-                    {s.value}
-                  </span>
-                  <span className="text-xs text-white/40">{s.label}</span>
-                </div>
-              ))}
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+              <StatCard icon="clipboard" label="Sessions" value={report.totalSessions} />
+              <StatCard icon="users" label="Students" value={report.summary.totalEnrolled} />
+              <StatCard
+                icon="trend"
+                label="Average"
+                value={`${report.summary.avgAttendance}%`}
+                tone={Number(report.summary.avgAttendance) >= 75 || report.summary.totalEnrolled === 0 ? 'success' : 'warning'}
+              />
+              <StatCard
+                icon="alert"
+                label="At risk"
+                value={report.summary.atRiskCount}
+                tone={report.summary.atRiskCount > 0 ? 'danger' : 'default'}
+                hint="Below 75%"
+              />
             </div>
 
-            {/* At-risk alert */}
             {report.lowAttendanceStudents.length > 0 && (
-              <div className="glass-card p-4 border-red-500/30 border bg-red-500/5">
-                <p className="text-red-400 font-semibold text-sm mb-2">
-                  ⚠️ {report.lowAttendanceStudents.length} student(s) below 75% attendance threshold
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {report.lowAttendanceStudents.map((s) => (
-                    <span key={s.id} className="badge-absent">{s.name} ({s.attendance_percentage}%)</span>
-                  ))}
+              <div className="glass-card border-red-500/20 bg-red-500/[0.04] p-4 sm:p-5">
+                <div className="flex items-start gap-3">
+                  <div className="grid h-9 w-9 flex-shrink-0 place-items-center rounded-xl bg-red-500/10 text-red-300 ring-1 ring-inset ring-red-400/25">
+                    <Icon name="alert" className="h-[18px] w-[18px]" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-red-200">
+                      {report.lowAttendanceStudents.length} student{report.lowAttendanceStudents.length === 1 ? '' : 's'} below the 75% threshold
+                    </p>
+                    <div className="mt-2.5 flex flex-wrap gap-2">
+                      {report.lowAttendanceStudents.map((s) => (
+                        <span key={s.id} className="badge-absent">
+                          {s.name} · {s.attendance_percentage}%
+                        </span>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
 
-            {/* Student table */}
             <div className="glass-card overflow-hidden">
-              <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
-                <h3 className="font-semibold">{report.course.name} — Student Report</h3>
-                <button id="export-csv-btn" onClick={handleExport} className="btn-secondary text-sm py-2">
-                  ⬇ Export CSV
-                </button>
+              <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-4">
+                <div className="min-w-0">
+                  <h3 className="truncate font-semibold">{report.course.name}</h3>
+                  <p className="text-xs text-white/40">{report.students.length} students</p>
+                </div>
+                <span className="course-code">{report.course.code}</span>
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-white/10">
-                      {['Student', 'Email', 'Present', 'Late', 'Total Sessions', 'Attendance'].map((h) => (
-                        <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-white/50 uppercase tracking-wider">
-                          {h}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/5">
+
+              {report.students.length === 0 ? (
+                <p className="px-5 py-12 text-center text-sm text-white/40">No students enrolled yet.</p>
+              ) : (
+                <>
+                  {/* Table on md+ */}
+                  <div className="hidden overflow-x-auto md:block">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="border-b border-white/[0.06]">
+                          {['Student', 'Present', 'Late', 'Sessions', 'Attendance'].map((h) => (
+                            <th key={h} className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-white/40">
+                              {h}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/[0.05]">
+                        {report.students.map((s) => (
+                          <tr key={s.id} className="transition-colors hover:bg-white/[0.02]">
+                            <td className="px-5 py-3.5">
+                              <div className="flex items-center gap-3">
+                                <Avatar name={s.name} className="h-8 w-8 text-xs" />
+                                <div className="min-w-0">
+                                  <p className="truncate font-medium">{s.name}</p>
+                                  <p className="truncate text-xs text-white/40">{s.email}</p>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="px-5 py-3.5"><span className="badge-present tabular">{s.present_count}</span></td>
+                            <td className="px-5 py-3.5"><span className="badge-late tabular">{s.late_count}</span></td>
+                            <td className="px-5 py-3.5 text-white/60 tabular">{report.totalSessions}</td>
+                            <td className="w-56 px-5 py-3.5"><AttendanceBar percentage={Number(s.attendance_percentage)} /></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Cards on mobile */}
+                  <div className="divide-y divide-white/[0.05] md:hidden">
                     {report.students.map((s) => (
-                      <tr key={s.id} className="hover:bg-white/3 transition-colors">
-                        <td className="px-4 py-3 font-medium">{s.name}</td>
-                        <td className="px-4 py-3 text-white/50">{s.email}</td>
-                        <td className="px-4 py-3">
-                          <span className="badge-present">{s.present_count}</span>
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="badge-late">{s.late_count}</span>
-                        </td>
-                        <td className="px-4 py-3 text-white/60">{report.totalSessions}</td>
-                        <td className="px-4 py-3 w-48">
-                          <AttendanceBar percentage={Number(s.attendance_percentage)} />
-                        </td>
-                      </tr>
+                      <div key={s.id} className="space-y-3 px-4 py-4">
+                        <div className="flex items-center gap-3">
+                          <Avatar name={s.name} className="h-9 w-9 text-xs" />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-medium">{s.name}</p>
+                            <p className="truncate text-xs text-white/40">{s.email}</p>
+                          </div>
+                        </div>
+                        <AttendanceBar percentage={Number(s.attendance_percentage)} />
+                        <div className="flex items-center gap-2 text-xs">
+                          <span className="badge-present tabular">{s.present_count} present</span>
+                          <span className="badge-late tabular">{s.late_count} late</span>
+                          <span className="ml-auto text-white/40 tabular">of {report.totalSessions}</span>
+                        </div>
+                      </div>
                     ))}
-                    {report.students.length === 0 && (
-                      <tr>
-                        <td colSpan={6} className="px-4 py-8 text-center text-white/30">No students enrolled</td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         )}

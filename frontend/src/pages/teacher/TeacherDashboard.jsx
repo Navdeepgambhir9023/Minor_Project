@@ -1,13 +1,17 @@
 import React, { useState, useCallback } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
+import toast from 'react-hot-toast';
 import TeacherLayout from './TeacherLayout';
 import usePolling from '../../hooks/usePolling';
 import api from '../../api/axios';
-import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
+import Icon from '../../components/Icon';
+import { Avatar, EmptyState, Modal, PageHeader, Spinner, StatCard, firstName } from '../../components/ui';
+
+const ROTATION_SECONDS = 15;
 
 // ── Sub-component: Course Card ─────────────────────────────────────────────
-function CourseCard({ course, onStartSession }) {
+function CourseCard({ course, onStartSession, onEnroll }) {
   const [loading, setLoading] = useState(false);
 
   const handleStart = async () => {
@@ -20,42 +24,83 @@ function CourseCard({ course, onStartSession }) {
   };
 
   return (
-    <div className="glass-card p-5 hover:border-primary-500/30 transition-all duration-300 group">
-      <div className="flex items-start justify-between mb-4">
-        <div>
-          <span className="text-xs font-semibold text-primary-400 bg-primary-500/10 px-2.5 py-1 rounded-full border border-primary-500/20">
-            {course.code}
-          </span>
-          <h3 className="font-semibold text-white mt-2 group-hover:text-primary-300 transition-colors">
-            {course.name}
-          </h3>
+    <div className="glass-card glass-card-hover flex flex-col p-5">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <span className="course-code">{course.code}</span>
+          <h3 className="mt-2.5 line-clamp-2 font-semibold leading-snug text-white">{course.name}</h3>
         </div>
-        <div className="text-right">
-          <p className="text-2xl font-bold text-white">{course.enrolled_count}</p>
-          <p className="text-xs text-white/40">students</p>
-        </div>
+        <button
+          id={`enroll-btn-${course.id}`}
+          onClick={() => onEnroll(course)}
+          className="btn-icon -mr-2 -mt-1 h-9 w-9 flex-shrink-0"
+          title="Enroll student"
+          aria-label={`Enroll a student in ${course.name}`}
+        >
+          <Icon name="userPlus" className="h-[18px] w-[18px]" />
+        </button>
       </div>
 
-      <div className="flex items-center justify-between text-xs text-white/40 mb-4">
-        <span>{course.session_count} sessions held</span>
+      <div className="mt-5 grid grid-cols-2 gap-3">
+        <div className="rounded-xl bg-white/[0.03] px-3 py-2.5 ring-1 ring-inset ring-white/[0.05]">
+          <p className="font-display text-xl font-bold tabular">{course.enrolled_count}</p>
+          <p className="text-[11px] text-white/45">Students</p>
+        </div>
+        <div className="rounded-xl bg-white/[0.03] px-3 py-2.5 ring-1 ring-inset ring-white/[0.05]">
+          <p className="font-display text-xl font-bold tabular">{course.session_count}</p>
+          <p className="text-[11px] text-white/45">Sessions held</p>
+        </div>
       </div>
 
       <button
         id={`start-session-${course.id}`}
-        className="btn-primary w-full text-sm py-2.5"
+        className="btn-primary mt-5 w-full"
         onClick={handleStart}
         disabled={loading}
       >
-        {loading ? '⏳ Starting...' : '▶ Start Live Session'}
+        {loading ? <Spinner className="h-4 w-4" /> : <Icon name="play" className="h-3.5 w-3.5" />}
+        {loading ? 'Starting…' : 'Start live session'}
       </button>
     </div>
   );
 }
 
+// ── Countdown ring around the rotation timer ───────────────────────────────
+function CountdownRing({ seconds, total = ROTATION_SECONDS }) {
+  const size = 56;
+  const stroke = 4;
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const urgent = seconds <= 5;
+  const color = urgent ? '#f87171' : '#818cf8';
+  return (
+    <div className="relative" style={{ width: size, height: size }}>
+      <svg className="-rotate-90" width={size} height={size}>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth={stroke} />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke={color}
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          strokeDasharray={c}
+          strokeDashoffset={c - (Math.max(0, seconds) / total) * c}
+          style={{ transition: 'stroke-dashoffset 1s linear, stroke 0.3s' }}
+        />
+      </svg>
+      <span className="progress-text font-display text-base font-bold tabular" style={{ color }}>
+        {seconds}
+      </span>
+    </div>
+  );
+}
+
 // ── Sub-component: Live Session Panel ──────────────────────────────────────
-function LiveSessionPanel({ session, onClose }) {
-  const [secondsLeft, setSecondsLeft] = useState(15);
-  const [overrideRecord, setOverrideRecord] = useState(null);
+function LiveSessionPanel({ session, course, onClose }) {
+  const [secondsLeft, setSecondsLeft] = useState(ROTATION_SECONDS);
+  const [closing, setClosing] = useState(false);
 
   // Poll token every 5s
   const { data: tokenData } = usePolling(
@@ -77,7 +122,7 @@ function LiveSessionPanel({ session, onClose }) {
     const secs = Math.ceil(tokenData.msUntilRotation / 1000);
     setSecondsLeft(secs);
     const timer = setInterval(() => {
-      setSecondsLeft((s) => (s <= 1 ? 15 : s - 1));
+      setSecondsLeft((s) => (s <= 1 ? ROTATION_SECONDS : s - 1));
     }, 1000);
     return () => clearInterval(timer);
   }, [tokenData?.qrToken]);
@@ -93,139 +138,145 @@ function LiveSessionPanel({ session, onClose }) {
   };
 
   const handleClose = async () => {
+    setClosing(true);
     try {
       await api.patch(`/sessions/${session.id}/close`);
       toast.success('Session closed');
       onClose();
     } catch (err) {
       toast.error(err?.response?.data?.error || 'Failed to close');
+      setClosing(false);
     }
   };
 
   const qrValue = tokenData?.qrToken || '';
+  const total = liveData?.total ?? 0;
+  const checkedIn = (liveData?.present ?? 0) + (liveData?.late ?? 0);
+  const pct = total > 0 ? Math.round((checkedIn / total) * 100) : 0;
 
   return (
-    <div className="animate-fade-in space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-xl font-bold text-white">🔴 Live Session</h2>
-          <p className="text-white/50 text-sm">Share the QR code with students</p>
-        </div>
-        <button id="close-session-btn" onClick={handleClose} className="btn-danger">
-          ⏹ End Session
-        </button>
-      </div>
+    <div className="space-y-6 animate-fade-in">
+      <PageHeader
+        eyebrow={
+          <span className="inline-flex items-center gap-2 text-red-300">
+            <span className="relative flex h-2 w-2">
+              <span className="absolute inline-flex h-full w-full rounded-full bg-red-400 animate-live-dot" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-red-400" />
+            </span>
+            Live session
+          </span>
+        }
+        title={course ? course.name : 'Live session'}
+        subtitle="Show this QR code on the projector. Students scan it from the app to check in."
+        actions={
+          <button id="close-session-btn" onClick={handleClose} className="btn-danger w-full sm:w-auto" disabled={closing}>
+            {closing ? <Spinner className="h-4 w-4" /> : <Icon name="stop" className="h-3.5 w-3.5" />}
+            End session
+          </button>
+        }
+      />
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
         {/* QR Code Panel */}
-        <div className="glass-card p-8 flex flex-col items-center gap-4">
-          <div className="relative">
-            {/* Rotating border animation */}
-            <div className="absolute inset-0 rounded-2xl animate-pulse-glow" />
-            <div className="bg-white p-4 rounded-2xl relative z-10">
-              {qrValue ? (
-                <QRCodeSVG
-                  value={qrValue}
-                  size={220}
-                  bgColor="#ffffff"
-                  fgColor="#312e81"
-                  level="H"
-                  includeMargin={false}
-                />
-              ) : (
-                <div className="w-[220px] h-[220px] flex items-center justify-center bg-white/5 rounded-xl">
-                  <svg className="w-8 h-8 animate-spin text-primary-400" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                  </svg>
-                </div>
-              )}
-            </div>
+        <div className="glass-card flex flex-col items-center gap-6 p-6 sm:p-8">
+          <div className="w-full max-w-[320px] rounded-3xl bg-white p-4 shadow-[0_20px_60px_-20px_rgba(99,102,241,0.6)] animate-pulse-glow sm:p-5">
+            {qrValue ? (
+              <QRCodeSVG
+                value={qrValue}
+                size={512}
+                bgColor="#ffffff"
+                fgColor="#1e1b4b"
+                level="H"
+                includeMargin={false}
+                style={{ width: '100%', height: 'auto', display: 'block' }}
+              />
+            ) : (
+              <div className="grid aspect-square w-full place-items-center rounded-xl bg-slate-100 text-primary-500">
+                <Spinner className="h-8 w-8" />
+              </div>
+            )}
           </div>
 
-          {/* Countdown */}
-          <div className="text-center">
-            <div className="flex items-center gap-2 justify-center">
-              <span className="text-white/50 text-sm">Refreshes in</span>
-              <span className={`text-2xl font-bold tabular-nums ${
-                secondsLeft <= 5 ? 'text-red-400' : 'text-primary-400'
-              }`}>
-                {secondsLeft}s
-              </span>
+          <div className="flex w-full max-w-[320px] items-center gap-4 rounded-2xl bg-white/[0.03] p-3 ring-1 ring-inset ring-white/[0.06]">
+            <CountdownRing seconds={secondsLeft} />
+            <div>
+              <p className="text-sm font-semibold">New code in {secondsLeft}s</p>
+              <p className="text-xs text-white/45">Codes rotate every {ROTATION_SECONDS} seconds to stop sharing</p>
             </div>
-            <p className="text-white/30 text-xs mt-1">Token rotates every 15 seconds</p>
-          </div>
-
-          {/* Progress bar */}
-          <div className="w-full bg-surface-700 rounded-full h-1.5">
-            <div
-              className="h-1.5 rounded-full transition-all duration-1000"
-              style={{
-                width: `${(secondsLeft / 15) * 100}%`,
-                background: secondsLeft <= 5
-                  ? 'linear-gradient(90deg, #ef4444, #f97316)'
-                  : 'linear-gradient(90deg, #6366f1, #8b5cf6)',
-              }}
-            />
           </div>
         </div>
 
         {/* Live Stats */}
         <div className="space-y-4">
-          {liveData && (
-            <>
-              <div className="grid grid-cols-3 gap-3">
-                {[
-                  { label: 'Present', count: liveData.present, color: 'emerald', icon: '✅' },
-                  { label: 'Late', count: liveData.late, color: 'amber', icon: '⏰' },
-                  { label: 'Absent', count: liveData.absent, color: 'red', icon: '❌' },
-                ].map((stat) => (
-                  <div key={stat.label} className={`stat-card text-center`}>
-                    <span className="text-2xl">{stat.icon}</span>
-                    <span className={`text-3xl font-bold text-${stat.color}-400`}>{stat.count}</span>
-                    <span className="text-xs text-white/40">{stat.label}</span>
-                  </div>
-                ))}
+          <div className="glass-card p-5">
+            <div className="flex items-end justify-between">
+              <div>
+                <p className="text-[13px] font-medium text-white/50">Checked in</p>
+                <p className="mt-1 font-display text-3xl font-bold tabular">
+                  {checkedIn}
+                  <span className="text-lg text-white/35"> / {total}</span>
+                </p>
               </div>
+              <span className="font-display text-2xl font-bold text-primary-300 tabular">{pct}%</span>
+            </div>
+            <div className="mt-4 flex h-2 overflow-hidden rounded-full bg-white/[0.06]">
+              <div className="h-full bg-emerald-400 transition-all duration-700" style={{ width: `${total ? ((liveData?.present ?? 0) / total) * 100 : 0}%` }} />
+              <div className="h-full bg-amber-400 transition-all duration-700" style={{ width: `${total ? ((liveData?.late ?? 0) / total) * 100 : 0}%` }} />
+            </div>
+            <div className="mt-4 grid grid-cols-3 gap-2">
+              {[
+                { label: 'Present', count: liveData?.present ?? 0, dot: 'bg-emerald-400', text: 'text-emerald-300' },
+                { label: 'Late', count: liveData?.late ?? 0, dot: 'bg-amber-400', text: 'text-amber-300' },
+                { label: 'Absent', count: liveData?.absent ?? 0, dot: 'bg-white/25', text: 'text-white/70' },
+              ].map((s) => (
+                <div key={s.label} className="rounded-xl bg-white/[0.03] px-3 py-2.5 ring-1 ring-inset ring-white/[0.05]">
+                  <p className={`font-display text-xl font-bold tabular ${s.text}`}>{s.count}</p>
+                  <p className="flex items-center gap-1.5 text-[11px] text-white/45">
+                    <span className={`h-1.5 w-1.5 rounded-full ${s.dot}`} />
+                    {s.label}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
 
-              <div className="glass-card overflow-hidden">
-                <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between">
-                  <h3 className="text-sm font-semibold">Live Attendance</h3>
-                  <span className="text-xs text-white/40">{liveData.records?.length || 0} marked</span>
-                </div>
-                <div className="divide-y divide-white/5 max-h-64 overflow-y-auto">
-                  {liveData.records?.length > 0 ? (
-                    liveData.records.map((record) => (
-                      <div key={record.id} className="flex items-center justify-between px-4 py-3">
-                        <div>
-                          <p className="text-sm font-medium">{record.name}</p>
-                          <p className="text-xs text-white/40">{record.email}</p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className={record.status === 'present' ? 'badge-present' : 'badge-late'}>
-                            {record.status}
-                          </span>
-                          <select
-                            className="text-xs bg-surface-700 border border-white/10 rounded-lg px-2 py-1 text-white outline-none focus:border-primary-500"
-                            value={record.status}
-                            onChange={(e) => handleOverride(record.id, e.target.value)}
-                          >
-                            <option value="present">Present</option>
-                            <option value="late">Late</option>
-                          </select>
-                        </div>
-                      </div>
-                    ))
-                  ) : (
-                    <div className="px-4 py-8 text-center text-white/40 text-sm">
-                      Waiting for students to scan...
+          <div className="glass-card overflow-hidden">
+            <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5">
+              <h3 className="text-sm font-semibold">Roll call</h3>
+              <span className="badge-neutral">{liveData?.records?.length || 0} checked in</span>
+            </div>
+            <div className="max-h-[22rem] divide-y divide-white/[0.05] overflow-y-auto">
+              {liveData?.records?.length > 0 ? (
+                liveData.records.map((record) => (
+                  <div key={record.id} className="flex items-center gap-3 px-5 py-3 animate-fade-in">
+                    <Avatar name={record.name} className="h-8 w-8 text-xs" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium">{record.name}</p>
+                      <p className="truncate text-xs text-white/40">{record.email}</p>
                     </div>
-                  )}
+                    <select
+                      aria-label={`Status for ${record.name}`}
+                      className={`cursor-pointer rounded-lg border-0 py-1 pl-2.5 pr-7 text-xs font-semibold capitalize ring-1 ring-inset focus:ring-2 focus:ring-primary-400 ${
+                        record.status === 'present'
+                          ? 'bg-emerald-500/10 text-emerald-300 ring-emerald-500/25'
+                          : 'bg-amber-500/10 text-amber-300 ring-amber-500/25'
+                      }`}
+                      value={record.status}
+                      onChange={(e) => handleOverride(record.id, e.target.value)}
+                    >
+                      <option value="present">Present</option>
+                      <option value="late">Late</option>
+                    </select>
+                  </div>
+                ))
+              ) : (
+                <div className="flex flex-col items-center px-5 py-12 text-center">
+                  <Spinner className="mb-3 h-5 w-5 text-primary-300" />
+                  <p className="text-sm text-white/50">Waiting for students to scan…</p>
                 </div>
-              </div>
-            </>
-          )}
+              )}
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -253,46 +304,45 @@ function CreateCourseModal({ onClose, onCreated }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
-      <div className="glass-card w-full max-w-md p-6 animate-slide-up">
-        <h3 className="text-lg font-bold mb-5">Create New Course</h3>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-white/70 mb-1.5">Course Name</label>
-            <input
-              id="course-name-input"
-              className="input-field"
-              placeholder="e.g. Data Structures & Algorithms"
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              required
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-white/70 mb-1.5">Course Code</label>
-            <input
-              id="course-code-input"
-              className="input-field"
-              placeholder="e.g. CS301"
-              value={form.code}
-              onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })}
-              required
-            />
-          </div>
-          <div className="flex gap-3 pt-2">
-            <button type="button" onClick={onClose} className="btn-secondary flex-1">Cancel</button>
-            <button id="create-course-submit" type="submit" className="btn-primary flex-1" disabled={loading}>
-              {loading ? 'Creating...' : 'Create Course'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+    <Modal title="New course" subtitle="Students can be enrolled once it’s created." onClose={onClose}>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div>
+          <label htmlFor="course-name-input" className="field-label">Course name</label>
+          <input
+            id="course-name-input"
+            className="input-field"
+            placeholder="e.g. Data Structures & Algorithms"
+            value={form.name}
+            onChange={(e) => setForm({ ...form, name: e.target.value })}
+            autoFocus
+            required
+          />
+        </div>
+        <div>
+          <label htmlFor="course-code-input" className="field-label">Course code</label>
+          <input
+            id="course-code-input"
+            className="input-field font-mono uppercase tracking-wider"
+            placeholder="e.g. CS301"
+            value={form.code}
+            onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })}
+            required
+          />
+        </div>
+        <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row">
+          <button type="button" onClick={onClose} className="btn-secondary flex-1">Cancel</button>
+          <button id="create-course-submit" type="submit" className="btn-primary flex-1" disabled={loading}>
+            {loading && <Spinner className="h-4 w-4" />}
+            {loading ? 'Creating…' : 'Create course'}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
 // ── Enroll Student Modal ─────────────────────────────────────────────────
-function EnrollModal({ course, onClose }) {
+function EnrollModal({ course, onClose, onEnrolled }) {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -303,6 +353,7 @@ function EnrollModal({ course, onClose }) {
       const res = await api.post(`/courses/${course.id}/enroll`, { studentEmail: email });
       toast.success(res.data.message);
       setEmail('');
+      onEnrolled?.();
     } catch (err) {
       toast.error(err?.response?.data?.error || 'Enrollment failed');
     } finally {
@@ -311,32 +362,31 @@ function EnrollModal({ course, onClose }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
-      <div className="glass-card w-full max-w-md p-6 animate-slide-up">
-        <h3 className="text-lg font-bold mb-1">Enroll Student</h3>
-        <p className="text-white/40 text-sm mb-5">{course.name} ({course.code})</p>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-white/70 mb-1.5">Student Email</label>
-            <input
-              id="enroll-email-input"
-              className="input-field"
-              type="email"
-              placeholder="student@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
-          </div>
-          <div className="flex gap-3">
-            <button type="button" onClick={onClose} className="btn-secondary flex-1">Close</button>
-            <button id="enroll-submit" type="submit" className="btn-primary flex-1" disabled={loading}>
-              {loading ? 'Enrolling...' : 'Enroll'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+    <Modal title="Enroll a student" subtitle={`${course.code} · ${course.name}`} onClose={onClose}>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div>
+          <label htmlFor="enroll-email-input" className="field-label">Student email</label>
+          <input
+            id="enroll-email-input"
+            className="input-field"
+            type="email"
+            placeholder="student@example.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            autoFocus
+            required
+          />
+          <p className="mt-2 text-xs text-white/40">The student needs an account with this email first. You can add several in a row.</p>
+        </div>
+        <div className="flex flex-col-reverse gap-3 sm:flex-row">
+          <button type="button" onClick={onClose} className="btn-secondary flex-1">Done</button>
+          <button id="enroll-submit" type="submit" className="btn-primary flex-1" disabled={loading}>
+            {loading && <Spinner className="h-4 w-4" />}
+            {loading ? 'Enrolling…' : 'Enroll'}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -372,90 +422,86 @@ export default function TeacherDashboard() {
     }
   };
 
+  const totalStudents = courses.reduce((s, c) => s + Number(c.enrolled_count || 0), 0);
+  const totalSessions = courses.reduce((s, c) => s + Number(c.session_count || 0), 0);
+  const activeCourse = activeSession ? courses.find((c) => c.id === activeSession.course_id) : null;
+
   return (
     <TeacherLayout>
       {activeSession ? (
-        <LiveSessionPanel session={activeSession} onClose={() => { setActiveSession(null); fetchCourses(); }} />
+        <LiveSessionPanel
+          session={activeSession}
+          course={activeCourse}
+          onClose={() => { setActiveSession(null); fetchCourses(); }}
+        />
       ) : (
-        <div className="space-y-6 animate-fade-in">
-          {/* Header */}
-          <div className="flex items-center justify-between">
-            <div>
-              <h1 className="text-2xl font-bold">
-                Welcome back, <span className="text-gradient">{user?.name?.split(' ')[0]}</span> 👋
-              </h1>
-              <p className="text-white/50 mt-1">Manage your courses and attendance sessions</p>
-            </div>
-            <div className="flex gap-3">
-              <button id="create-course-btn" onClick={() => setShowCreateModal(true)} className="btn-primary">
-                + New Course
+        <div className="space-y-6 animate-fade-in sm:space-y-8">
+          <PageHeader
+            eyebrow="Dashboard"
+            title={<>Welcome back, <span className="text-gradient">{firstName(user?.name)}</span></>}
+            subtitle="Start a session to take attendance, or manage your courses below."
+            actions={
+              <button id="create-course-btn" onClick={() => setShowCreateModal(true)} className="btn-primary w-full sm:w-auto">
+                <Icon name="plus" className="h-4 w-4" strokeWidth={2.2} />
+                New course
               </button>
+            }
+          />
+
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+            <StatCard icon="book" label="Courses" value={courses.length} />
+            <StatCard icon="users" label="Students" value={totalStudents} />
+            <StatCard icon="clipboard" label="Sessions held" value={totalSessions} />
+            <StatCard icon="live" label="Live now" value={activeSession ? 1 : 0} tone={activeSession ? 'danger' : 'default'} />
+          </div>
+
+          <section>
+            <div className="mb-4 flex items-baseline justify-between">
+              <h2 className="font-display text-lg font-bold">Your courses</h2>
+              {!loadingCourses && courses.length > 0 && <span className="text-xs text-white/40">{courses.length} total</span>}
             </div>
-          </div>
-
-          {/* Stats row */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            {[
-              { label: 'Total Courses', value: courses.length, icon: '📚' },
-              { label: 'Total Students', value: courses.reduce((s, c) => s + c.enrolled_count, 0), icon: '👥' },
-              { label: 'Sessions Held', value: courses.reduce((s, c) => s + c.session_count, 0), icon: '📋' },
-              { label: 'Active Now', value: activeSession ? 1 : 0, icon: '🔴' },
-            ].map((stat) => (
-              <div key={stat.label} className="stat-card">
-                <span className="text-2xl">{stat.icon}</span>
-                <span className="text-3xl font-bold text-white">{stat.value}</span>
-                <span className="text-xs text-white/40">{stat.label}</span>
-              </div>
-            ))}
-          </div>
-
-          {/* Courses grid */}
-          <div>
-            <h2 className="text-lg font-semibold mb-4">Your Courses</h2>
             {loadingCourses ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                 {[1, 2, 3].map((i) => (
-                  <div key={i} className="glass-card p-5 h-44 animate-pulse opacity-50" />
+                  <div key={i} className="skeleton h-[228px]" />
                 ))}
               </div>
             ) : courses.length === 0 ? (
-              <div className="glass-card p-12 text-center">
-                <p className="text-4xl mb-4">📭</p>
-                <h3 className="font-semibold text-white mb-2">No courses yet</h3>
-                <p className="text-white/40 text-sm mb-4">Create your first course to get started</p>
-                <button onClick={() => setShowCreateModal(true)} className="btn-primary mx-auto">
-                  + Create Course
-                </button>
-              </div>
+              <EmptyState
+                icon="book"
+                title="No courses yet"
+                description="Create your first course, enroll students, then start a live session to take attendance."
+                action={
+                  <button onClick={() => setShowCreateModal(true)} className="btn-primary">
+                    <Icon name="plus" className="h-4 w-4" strokeWidth={2.2} />
+                    Create course
+                  </button>
+                }
+              />
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                 {courses.map((course) => (
-                  <div key={course.id} className="relative">
-                    <CourseCard course={course} onStartSession={handleStartSession} />
-                    <button
-                      id={`enroll-btn-${course.id}`}
-                      onClick={() => setEnrollModal(course)}
-                      className="absolute top-4 right-4 text-xs text-white/40 hover:text-primary-400 transition-colors"
-                      title="Enroll student"
-                    >
-                      + Enroll
-                    </button>
-                  </div>
+                  <CourseCard
+                    key={course.id}
+                    course={course}
+                    onStartSession={handleStartSession}
+                    onEnroll={setEnrollModal}
+                  />
                 ))}
               </div>
             )}
-          </div>
+          </section>
         </div>
       )}
 
       {showCreateModal && (
         <CreateCourseModal
           onClose={() => setShowCreateModal(false)}
-          onCreated={(c) => setCourses([c, ...courses])}
+          onCreated={(c) => setCourses([{ enrolled_count: 0, session_count: 0, ...c }, ...courses])}
         />
       )}
       {enrollModal && (
-        <EnrollModal course={enrollModal} onClose={() => setEnrollModal(null)} />
+        <EnrollModal course={enrollModal} onClose={() => setEnrollModal(null)} onEnrolled={fetchCourses} />
       )}
     </TeacherLayout>
   );
