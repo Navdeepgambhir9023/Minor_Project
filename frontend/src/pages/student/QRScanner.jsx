@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Html5QrcodeScanner, Html5QrcodeScanType } from 'html5-qrcode';
+import { Html5Qrcode } from 'html5-qrcode';
 import api from '../../api/axios';
 import toast from 'react-hot-toast';
+
+const READER_ID = 'qr-reader';
 
 const SCAN_RESULT_ICONS = {
   SUCCESS: { icon: '✅', color: 'text-emerald-400', bg: 'bg-emerald-500/10 border-emerald-500/30' },
@@ -10,63 +12,115 @@ const SCAN_RESULT_ICONS = {
   ERROR: { icon: '❌', color: 'text-red-400', bg: 'bg-red-500/10 border-red-500/30' },
 };
 
+function describeCameraError(err) {
+  const text = String(err?.name || err?.message || err || '');
+  if (/NotAllowed|Permission/i.test(text)) {
+    return 'Camera permission was denied. Allow camera access in your browser settings and try again.';
+  }
+  if (/NotFound|Overconstrained|no camera/i.test(text)) {
+    return 'No camera was found on this device.';
+  }
+  if (/NotReadable|TrackStart|in use/i.test(text)) {
+    return 'The camera is in use by another app. Close it and try again.';
+  }
+  return 'Could not start the camera.';
+}
+
+// Keep the scan box inside the video, whatever size the camera feed renders at.
+const qrbox = (width, height) => {
+  const size = Math.max(50, Math.floor(Math.min(width, height) * 0.7));
+  return { width: size, height: size };
+};
+
 export default function QRScanner({ onClose }) {
   const scannerRef = useRef(null);
+  // Resolves once the previous scanner instance has fully stopped. React StrictMode
+  // mounts effects twice in dev; starting a second camera on the same element before
+  // the first one is torn down leaves the preview blank.
+  const teardownRef = useRef(Promise.resolve());
+  const handlingScanRef = useRef(false);
   const [scanResult, setScanResult] = useState(null);
   const [scanning, setScanning] = useState(true);
+  const [cameraError, setCameraError] = useState(null);
 
   useEffect(() => {
-    const scanner = new Html5QrcodeScanner(
-      'qr-reader',
-      {
-        fps: 10,
-        qrbox: { width: 220, height: 220 },
-        supportedScanTypes: [Html5QrcodeScanType.SCAN_TYPE_CAMERA],
-        rememberLastUsedCamera: true,
-      },
-      false
-    );
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      setCameraError(
+        'Camera access needs a secure connection. Open this page over HTTPS (or on localhost) to scan.'
+      );
+      return undefined;
+    }
 
-    scanner.render(
-      async (decodedText) => {
-        if (scanResult) return; // prevent double-scan
+    let cancelled = false;
+    let scanner = null;
+
+    const onScanSuccess = async (decodedText) => {
+      if (handlingScanRef.current) return; // prevent double-scan
+      handlingScanRef.current = true;
+      try {
         scanner.pause(true);
-        setScanning(false);
-
-        try {
-          const res = await api.post('/attendance/scan', { token: decodedText });
-          setScanResult({
-            type: 'SUCCESS',
-            message: res.data.message,
-            status: res.data.status,
-          });
-          toast.success(res.data.message);
-        } catch (err) {
-          const code = err?.response?.data?.code || 'ERROR';
-          const message = err?.response?.data?.error || 'Scan failed';
-          setScanResult({ type: code, message });
-          if (code === 'ALREADY_MARKED') toast.error('Already marked for this session');
-          else if (code === 'TOKEN_EXPIRED') toast.error('QR code expired');
-          else toast.error(message);
-        }
-      },
-      (error) => {
-        // Ignore scan errors (QR not found in frame)
+      } catch {
+        // already paused
       }
-    );
+      setScanning(false);
 
-    scannerRef.current = scanner;
+      try {
+        const res = await api.post('/attendance/scan', { token: decodedText });
+        setScanResult({
+          type: 'SUCCESS',
+          message: res.data.message,
+          status: res.data.status,
+        });
+        toast.success(res.data.message);
+      } catch (err) {
+        const code = err?.response?.data?.code || 'ERROR';
+        const message = err?.response?.data?.error || 'Scan failed';
+        setScanResult({ type: code, message });
+        if (code === 'ALREADY_MARKED') toast.error('Already marked for this session');
+        else if (code === 'TOKEN_EXPIRED') toast.error('QR code expired');
+        else toast.error(message);
+      }
+    };
+
+    const started = teardownRef.current.then(async () => {
+      if (cancelled) return;
+      scanner = new Html5Qrcode(READER_ID, { verbose: false });
+      scannerRef.current = scanner;
+      await scanner.start(
+        { facingMode: 'environment' },
+        { fps: 10, qrbox, aspectRatio: 1 },
+        onScanSuccess,
+        () => {
+          // Ignore scan errors (QR not found in frame)
+        }
+      );
+    });
+
+    started.catch((err) => {
+      if (!cancelled) setCameraError(describeCameraError(err));
+    });
 
     return () => {
-      scanner.clear().catch(() => {});
+      cancelled = true;
+      teardownRef.current = started
+        .catch(() => {})
+        .then(async () => {
+          if (!scanner) return;
+          if (scanner.isScanning) await scanner.stop();
+          scanner.clear();
+        })
+        .catch(() => {});
     };
   }, []);
 
   const handleRetry = () => {
     setScanResult(null);
     setScanning(true);
-    if (scannerRef.current) {
-      scannerRef.current.resume();
+    handlingScanRef.current = false;
+    try {
+      scannerRef.current?.resume();
+    } catch {
+      // scanner was not paused
     }
   };
 
@@ -85,7 +139,22 @@ export default function QRScanner({ onClose }) {
         </div>
 
         {/* QR Reader container */}
-        <div id="qr-reader" className="rounded-xl overflow-hidden" style={{ display: scanning ? 'block' : 'none' }} />
+        <div
+          id={READER_ID}
+          className="rounded-xl overflow-hidden bg-black"
+          style={{ display: scanning && !cameraError ? 'block' : 'none' }}
+        />
+
+        {cameraError && (
+          <div className={`rounded-xl p-5 text-center border ${SCAN_RESULT_ICONS.ERROR.bg}`}>
+            <p className="text-5xl mb-3">📷</p>
+            <p className={`font-bold text-lg ${SCAN_RESULT_ICONS.ERROR.color}`}>Camera unavailable</p>
+            <p className="text-white/60 text-sm mt-2">{cameraError}</p>
+            <button onClick={onClose} className="btn-secondary w-full mt-5">
+              Close
+            </button>
+          </div>
+        )}
 
         {/* Result display */}
         {scanResult && resultMeta && (
