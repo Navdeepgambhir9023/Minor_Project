@@ -24,6 +24,7 @@ const allowedOrigins = [
   'http://192.168.1.13',
   'https://7j19nnwt-5173.inc1.devtunnels.ms',
   'https://7j19nnwt-5000.inc1.devtunnels.ms',
+  'https://minor-project-tan-eight.vercel.app',
 ];
 
 // Allow any private LAN IP for mobile testing (192.168.x.x, 10.x.x.x, 172.16-31.x.x)
