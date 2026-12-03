@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
+import { getErrorMessage } from '../api/axios';
 
 export default function Register() {
   const { register } = useAuth();
@@ -23,7 +24,7 @@ export default function Register() {
       toast.success(`Account created! Welcome, ${user.name}!`);
       navigate(user.role === 'teacher' ? '/teacher/dashboard' : '/student/dashboard');
     } catch (err) {
-      toast.error(err?.response?.data?.error || 'Registration failed');
+      toast.error(getErrorMessage(err, 'Registration failed'));
     } finally {
       setLoading(false);
     }
