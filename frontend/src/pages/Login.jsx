@@ -2,7 +2,11 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { getErrorMessage } from '../api/axios';
-
+import { useAuth } from '../context/AuthContext';
+import AuthLayout from '../components/AuthLayout'
+import { InputWithIcon } from '../components/AuthLayout';
+import Icon from '../components/Icon';
+import { Spinner } from '../components/ui';
 const DEMO = {
   teacher: { email: 'teacher1@demo.com', password: 'Teacher@123', label: 'Teacher', icon: 'graduation' },
   student: { email: 'student1@demo.com', password: 'Student@123', label: 'Student', icon: 'book' },
